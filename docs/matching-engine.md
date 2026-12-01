@@ -169,6 +169,8 @@ ON CONFLICT (topic, partition_no) DO UPDATE
 
 ## 아웃박스 (`global/outbox`)
 
+![아웃박스](images/outbox.png)
+
 - 업무 트랜잭션이 보낼 메시지를 `outbox_message` 에 함께 적는다(`OutboxWriter`, JDBC 배치). 함께 커밋되거나 함께 롤백된다.
 - `OutboxRelay`(전용 스레드, 스케줄링이 꺼져도 돈다)가 id 순서대로 읽어 보내고, 브로커가 받은 뒤 지운다.
   보내고 지우기 전에 죽으면 다시 보낸다(최소 한 번). PostgreSQL advisory lock 으로 인스턴스가 여럿이어도 한 곳만 보낸다.
@@ -181,6 +183,10 @@ ON CONFLICT (topic, partition_no) DO UPDATE
 
 거래소 DB 하나가 쓰기 한계가 되면 파티션을 묶음으로 나눠 DB 인스턴스를 여럿 둔다. 한 종목은 한 파티션에만 들어가므로(단일 작성자) 종목의 오더북·체결·워터마크·아웃박스는 항상 한 샤드 안에 있다.
 샤드를 켜도 명령 흐름은 같다. 워커가 명령을 받으면 그 파티션이 속한 샤드의 DB 로 트랜잭션을 연다.
+
+![거래소 샤드](images/exchange-sharding.png)
+
+스테이징 측정 구성(파티션 128~192, 거래소 서버 6대, 샤드 4개)이다. 서버마다 모든 샤드에 커넥션 풀을 두고, 받은 파티션이 속한 샤드로 간다. 한 종목은 한 파티션에만 들어가므로 그 종목의 데이터는 한 샤드 안에서 끝난다.
 
 - **파티션 → 샤드**: `partitions` 를 샤드마다 적으면 그대로, 모든 샤드에서 비우면 `partition-count` 를 샤드 수로 연속 구간으로 나눈다(`p * 샤드 수 / partition-count`).
   일부만 적거나, 겹치거나, 빠진 파티션이 있거나, `partition-count` 가 1~256 밖이거나 `matching.commands` 의 실제 파티션 수와 다르면(토픽이 없어도) 기동에 실패한다(`ShardPartitionCountVerifier`, 리스너가 뜨기 전). 한 번 정한 표를 런타임에 옮기는 기능은 없다.
