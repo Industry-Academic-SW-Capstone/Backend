@@ -71,7 +71,7 @@ class StockRankingDefectFreezeTest {
         StockRankingService service = new StockRankingService(
                 webClient,
                 kisTokenManager,
-                new KisApiProperties("http://unused", "test-appkey", "test-appsecret"),
+                new KisApiProperties("http://unused", "ws://unused", "test-appkey", "test-appsecret"),
                 stockRepository,
                 mock(grit.stockIt.domain.industry.repository.IndustryRepository.class),
                 new StockRankingParsingService(),

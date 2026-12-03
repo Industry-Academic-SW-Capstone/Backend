@@ -5,6 +5,7 @@ import grit.stockIt.domain.order.entity.OrderMethod;
 import grit.stockIt.global.websocket.dto.StockOrderBookResponse;
 import grit.stockIt.global.websocket.dto.StockPriceUpdateResponse;
 import grit.stockIt.global.auth.KisTokenManager;
+import grit.stockIt.global.config.KisApiProperties;
 import grit.stockIt.global.websocket.dto.KisWebSocketRequest;
 import grit.stockIt.global.websocket.dto.KisWebSocketResponse;
 import grit.stockIt.global.websocket.manager.WebSocketSubscriptionManager;
@@ -28,6 +29,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -40,10 +42,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class KisWebSocketClient extends TextWebSocketHandler {
     
     private final KisTokenManager kisTokenManager;
+    private final KisApiProperties kisApiProperties;
     private final SimpMessagingTemplate messagingTemplate;
     private final ObjectMapper objectMapper;
     private final WebSocketSubscriptionManager subscriptionManager;
     private final ApplicationEventPublisher applicationEventPublisher;
+    private final KisFeedMetrics feedMetrics;
     
     private WebSocketSession kisSession;
     private final Set<String> subscribedStocks = Collections.synchronizedSet(new HashSet<>()); // 체결가 구독 종목
@@ -67,7 +71,6 @@ public class KisWebSocketClient extends TextWebSocketHandler {
     private static final int FIELD_INDEX_TRADE_DIRECTION = 21; // 체결구분
     private static final int FIELD_INDEX_BIZ_DATE = 33;        // 영업일자
     
-    private static final String KIS_WS_URL = "ws://ops.koreainvestment.com:21000";
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.BASIC_ISO_DATE;
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HHmmss");
     
@@ -175,7 +178,7 @@ public class KisWebSocketClient extends TextWebSocketHandler {
             kisTokenManager.refreshApprovalKey();
             
             StandardWebSocketClient client = new StandardWebSocketClient();
-            kisSession = client.execute(this, KIS_WS_URL).get();
+            kisSession = client.execute(this, kisApiProperties.websocketUrl()).get();
             
             log.info("KIS 웹소켓 연결 완료");
             
@@ -351,6 +354,7 @@ public class KisWebSocketClient extends TextWebSocketHandler {
     
     // 실시간 데이터 처리
     private void handleRealtimeData(String payload) {
+        long startNanos = System.nanoTime();
         try {
             // 파이프로 split (메타데이터 구분)
             String[] parts = payload.split("\\|");
@@ -370,18 +374,22 @@ public class KisWebSocketClient extends TextWebSocketHandler {
             // parts[1]: TR ID (H0STCNT0 또는 H0STASP0)
             // parts[2]: 데이터 건수 (001, 002 등)
             // parts[3]: 실제 데이터 (캐럿으로 구분)
-            
+
             String trId = parts[1];
-            String[] dataFields = parts[3].split("\\^");
-            
-            // TR ID별 분기 처리
-            if ("H0STCNT0".equals(trId)) {
-                handlePriceData(dataFields);
-            } else if ("H0STASP0".equals(trId)) {
-                handleOrderBookData(dataFields);
-            } else {
+            boolean price = "H0STCNT0".equals(trId);
+            if (!price && !"H0STASP0".equals(trId)) {
                 log.warn("알 수 없는 TR ID: {}", trId);
+                return;
             }
+            List<String[]> records = KisRealtimeRecords.split(parts[2], parts[3]);
+            for (String[] record : records) {
+                if (price) {
+                    handlePriceData(record);
+                } else {
+                    handleOrderBookData(record);
+                }
+            }
+            feedMetrics.record(price, records.size(), startNanos);
             
         } catch (Exception e) {
             log.error("실시간 데이터 파싱 실패: {}", payload, e);

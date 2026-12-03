@@ -21,6 +21,10 @@ public class StockSubscriptionEventListener {
     
     private final KisWebSocketClient kisWebSocketClient;
     private final WebSocketSubscriptionManager subscriptionManager;
+
+    // 호가 구독자 수 변경과 KIS 구독·해제를 한 번에 한다. 마지막 구독자가 나가는 순간 새 구독자가 들어오면
+    // 해제가 구독보다 늦게 나가 보는 사람이 있는데 KIS 호가가 끊길 수 있다.
+    private final Object orderBookLock = new Object();
     
 
     @EventListener
@@ -45,14 +49,12 @@ public class StockSubscriptionEventListener {
             
             // 호가 구독 처리
             if (subscriptionId != null) {
-                subscriptionManager.addSubscriptionMapping(subscriptionId, stockCode + ":orderbook");
+                subscriptionManager.addSubscriptionMapping(sessionId, subscriptionId, stockCode + ":orderbook");
             }
             
             boolean isNewSubscription = subscriptionManager.addSessionSubscription(sessionId, stockCode + ":orderbook");
             if (isNewSubscription) {
-                // 호가는 체결가와 독립적으로 관리 (카운트 증가 없이 바로 구독)
-                log.info("종목 {} 호가 구독 시작", stockCode);
-                subscribeOrderBookToKis(stockCode);
+                orderBookViewerJoined(stockCode);
             }
         } else {
             // /topic/stock/005930 → 005930 추출
@@ -61,7 +63,7 @@ public class StockSubscriptionEventListener {
             
             // subscriptionId → stockCode 매핑 저장 (구독 해제 시 필요)
             if (subscriptionId != null) {
-                subscriptionManager.addSubscriptionMapping(subscriptionId, stockCode);
+                subscriptionManager.addSubscriptionMapping(sessionId, subscriptionId, stockCode);
             }
             
             // 세션 구독 기록 (중복 체크)
@@ -95,7 +97,7 @@ public class StockSubscriptionEventListener {
         }
         
         // subscriptionId로 종목 코드 조회 및 매핑 제거
-        String mappedValue = subscriptionManager.removeSubscriptionMapping(subscriptionId);
+        String mappedValue = subscriptionManager.removeSubscriptionMapping(sessionId, subscriptionId);
         
         if (mappedValue == null) {
             log.debug("subscriptionId {}에 해당하는 종목 코드를 찾을 수 없습니다", subscriptionId);
@@ -110,8 +112,7 @@ public class StockSubscriptionEventListener {
             log.info("종목 {} 호가 구독 해제 (세션: {})", stockCode, sessionId);
             // 세션 구독 목록에서 제거 (재구독 시 정상 작동을 위해 필요)
             subscriptionManager.removeSessionSubscription(sessionId, mappedValue);
-            // 호가는 체결가와 독립적으로 관리 (카운트 감소 없이 바로 해제)
-            unsubscribeOrderBookFromKis(stockCode);
+            orderBookViewerLeft(stockCode);
         } else {
             log.info("종목 {} 체결가 구독 해제 (세션: {})", stockCode, sessionId);
             // 세션 구독 목록에서 제거
@@ -140,8 +141,7 @@ public class StockSubscriptionEventListener {
             String stockCode = isOrderBook ? mappedValue.substring(0, mappedValue.length() - ":orderbook".length()) : mappedValue;
             
             if (isOrderBook) {
-                // 호가는 체결가와 독립적으로 관리
-                unsubscribeOrderBookFromKis(stockCode);
+                orderBookViewerLeft(stockCode);
             } else {
                 // 체결가 구독자 수 감소
                 subscriptionManager.decrementSubscribers(stockCode);
@@ -156,6 +156,25 @@ public class StockSubscriptionEventListener {
         subscriptionManager.removeSession(sessionId);
     }
     
+    private void orderBookViewerJoined(String stockCode) {
+        synchronized (orderBookLock) {
+            int count = subscriptionManager.incrementOrderBookViewers(stockCode);
+            if (count == 1) {
+                log.info("종목 {} 호가 구독 시작", stockCode);
+                subscribeOrderBookToKis(stockCode);
+            }
+        }
+    }
+
+    private void orderBookViewerLeft(String stockCode) {
+        synchronized (orderBookLock) {
+            if (subscriptionManager.decrementOrderBookViewers(stockCode) == 0) {
+                log.info("종목 {} 호가 구독 해제 (마지막 구독자)", stockCode);
+                unsubscribeOrderBookFromKis(stockCode);
+            }
+        }
+    }
+
     // KIS 체결가 구독
     private void subscribeToKis(String stockCode) {
         kisWebSocketClient.subscribe(stockCode);

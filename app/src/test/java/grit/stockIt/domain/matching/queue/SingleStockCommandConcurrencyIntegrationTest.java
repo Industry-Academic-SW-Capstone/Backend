@@ -196,7 +196,7 @@ class SingleStockCommandConcurrencyIntegrationTest extends KafkaIntegrationTestS
                 submit(pool, ready, start, errors, () -> {
                     try {
                         for (int i = 0; i < TICKS_PER_FILL_THREAD; i++) {
-                            if (fillCommandPublisher.publish(stockCode, sellTick(TICK_QUANTITY))
+                            if (fillCommandPublisher.publish(stockCode, sellTick(TICK_QUANTITY)).join()
                                     instanceof FillDispatchResult.Queued queued) {
                                 lastFillOffset.accumulateAndGet(queued.offset(), Math::max);
                                 publishedShares.addAndGet(TICK_QUANTITY);
@@ -294,7 +294,7 @@ class SingleStockCommandConcurrencyIntegrationTest extends KafkaIntegrationTestS
     // 매수 틱은 매도 주문만 찾는다. 이 종목에 매도 주문이 없으므로 아무것도 체결하지 않고 위치만 남긴다.
     private FillDispatchResult.Queued publishNoMatchTick(String stockCode) {
         FillDispatchResult result = fillCommandPublisher.publish(stockCode, new LimitOrderFillEvent(
-                UUID.randomUUID().toString(), OrderMethod.BUY, PRICE, 1, System.currentTimeMillis()));
+                UUID.randomUUID().toString(), OrderMethod.BUY, PRICE, 1, System.currentTimeMillis())).join();
         assertThat(result).isInstanceOf(FillDispatchResult.Queued.class);
         return (FillDispatchResult.Queued) result;
     }
@@ -583,7 +583,7 @@ class SingleStockCommandConcurrencyIntegrationTest extends KafkaIntegrationTestS
 
     // 주문은 이미 오더북에 있으므로 취소를 바로 넣는다. 운영에서는 증권사 아웃박스를 지나 주문 뒤에 선다.
     private boolean sendCancel(String stockCode, Long orderId) {
-        return matchingCommandSender.send(MatchingCommand.cancel(stockCode, orderId, System.currentTimeMillis())).isPresent();
+        return matchingCommandSender.send(MatchingCommand.cancel(stockCode, orderId, System.currentTimeMillis())).join().isPresent();
     }
 
     private static <T> List<List<T>> slices(List<T> items, int count) {

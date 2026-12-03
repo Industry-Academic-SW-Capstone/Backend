@@ -46,7 +46,7 @@ public class LoadTestController {
                 request.eventTimestamp()
         );
 
-        return switch (fillCommandPublisher.publish(request.stockCode(), event)) {
+        return switch (fillCommandPublisher.publish(request.stockCode(), event).join()) {
             case FillDispatchResult.Queued queued -> ResponseEntity.status(HttpStatus.ACCEPTED)
                     .body(new MockExecutionAcceptedResponse(request.eventId(), queued.partition(), queued.offset()));
             case FillDispatchResult.Failed failed -> ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();

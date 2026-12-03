@@ -59,6 +59,7 @@ SPRING_PROFILES_ACTIVE=local
 |------|------|
 | `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_URL` | PostgreSQL |
 | `KIS_API_APPKEY` / `KIS_API_APPSECRET` | 한국투자증권 Open API |
+| `KIS_API_URL` / `KIS_WEBSOCKET_URL` | KIS REST·실시간 주소. 기본값은 실제 KIS. 부하 측정 때 가짜 KIS(틱 재생기)를 가리키게 한다 |
 | `KAKAO_REST_API_KEY` / `KAKAO_REDIRECT_URI` | Kakao OAuth |
 | `JWT_SECRET` | JWT 서명 |
 | `GEMINI_API_KEY` / `CLAUDE_API_KEY` | AI 분석 |

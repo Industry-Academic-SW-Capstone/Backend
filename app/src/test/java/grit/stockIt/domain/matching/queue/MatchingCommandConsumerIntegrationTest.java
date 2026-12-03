@@ -55,7 +55,7 @@ class MatchingCommandConsumerIntegrationTest extends KafkaIntegrationTestSupport
     void published_consumed_watermarkAdvanced() {
         assertThat(fillCommandPublisher).isInstanceOf(KafkaFillCommandPublisher.class);
 
-        FillDispatchResult result = fillCommandPublisher.publish(STOCK_CODE, fillEvent(1));
+        FillDispatchResult result = fillCommandPublisher.publish(STOCK_CODE, fillEvent(1)).join();
 
         FillDispatchResult.Queued queued = (FillDispatchResult.Queued) result;
         awaitWatermarkReaches(queued);
@@ -67,7 +67,7 @@ class MatchingCommandConsumerIntegrationTest extends KafkaIntegrationTestSupport
         String garbage = "not-json-" + UUID.randomUUID();
         sendRaw(garbage.getBytes(StandardCharsets.UTF_8));
 
-        FillDispatchResult.Queued next = (FillDispatchResult.Queued) fillCommandPublisher.publish(STOCK_CODE, fillEvent(1));
+        FillDispatchResult.Queued next = (FillDispatchResult.Queued) fillCommandPublisher.publish(STOCK_CODE, fillEvent(1)).join();
 
         awaitWatermarkReaches(next);
         assertThat(findDeadLetter(MatchingTopics.COMMANDS, value -> value.equals(garbage))).isTrue();
@@ -78,9 +78,9 @@ class MatchingCommandConsumerIntegrationTest extends KafkaIntegrationTestSupport
     void invalidCommand_toDlt_partitionKeepsFlowing() {
         String invalidEventId = "invalid-" + UUID.randomUUID();
         fillCommandPublisher.publish(STOCK_CODE, new LimitOrderFillEvent(
-                invalidEventId, OrderMethod.SELL, new BigDecimal("100"), 0, System.currentTimeMillis()));
+                invalidEventId, OrderMethod.SELL, new BigDecimal("100"), 0, System.currentTimeMillis())).join();
 
-        FillDispatchResult.Queued next = (FillDispatchResult.Queued) fillCommandPublisher.publish(STOCK_CODE, fillEvent(1));
+        FillDispatchResult.Queued next = (FillDispatchResult.Queued) fillCommandPublisher.publish(STOCK_CODE, fillEvent(1)).join();
 
         awaitWatermarkReaches(next);
         assertThat(findDeadLetter(MatchingTopics.COMMANDS, value -> value.contains(invalidEventId))).isTrue();
@@ -110,9 +110,9 @@ class MatchingCommandConsumerIntegrationTest extends KafkaIntegrationTestSupport
     @DisplayName("한 poll 중간의 읽을 수 없는 메시지는 DLT 로 보내고 앞뒤는 반영한다")
     void unreadableInMiddle_toDlt_neighborsApplied() throws Exception {
         String garbage = "not-json-" + UUID.randomUUID();
-        FillDispatchResult.Queued before = (FillDispatchResult.Queued) fillCommandPublisher.publish(STOCK_CODE, fillEvent(1));
+        FillDispatchResult.Queued before = (FillDispatchResult.Queued) fillCommandPublisher.publish(STOCK_CODE, fillEvent(1)).join();
         sendRaw(garbage.getBytes(StandardCharsets.UTF_8));
-        FillDispatchResult.Queued after = (FillDispatchResult.Queued) fillCommandPublisher.publish(STOCK_CODE, fillEvent(1));
+        FillDispatchResult.Queued after = (FillDispatchResult.Queued) fillCommandPublisher.publish(STOCK_CODE, fillEvent(1)).join();
 
         awaitWatermarkReaches(before);
         awaitWatermarkReaches(after);

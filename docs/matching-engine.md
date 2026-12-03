@@ -27,7 +27,8 @@ KIS 실시간 체결 틱에 맞춰 사용자 주문을 체결하는 엔진의 �
 [부하 진입] POST /api/test/mock-execution (prod 제외)
    └─ FillCommandPublisher (KafkaFillCommandPublisher)
         ├─ 현재가 Redis 갱신 (sim:price:last:{code}, 계약 MarketPriceCache — 증권사의 랭킹·종목 상세도 이걸로 읽는다)
-        └─ FILL 명령 → matching.commands (key=종목) → 브로커 ack 대기(1초)
+        └─ FILL 명령 → matching.commands (key=종목)
+           KIS 틱은 ack 를 기다리지 않고 결과를 콜백으로 센다, 부하 진입은 ack 대기(1초) 후 202/503
 [만료]  거래소 MarketOrderExpiryScheduler (평일 15:40) — 오더북의 미체결 시장가 주문마다 EXPIRE 명령
 
 matching.commands  파티션 24 — 파티션당 워커 1 (MatchingCommandConsumer, 리스너 id·그룹 matching-fill)
@@ -79,7 +80,9 @@ exchange.reports — 시세 워커 1 (OpenOrderReportConsumer, 리스너 id·그
 | `EXPIRE` | `orderId` | 거래소 `OrderCommandPublisher.expire` |
 
 - 공통: `type`, `stockCode`(파티션 키), `enqueuedAt`(큐 대기·지연 측정 기준). 필드는 추가만 한다.
-- FILL·EXPIRE 는 `MatchingCommandSender` 가 브로커 기록 확인(ack)까지 기다린다(`matching.queue.ack-timeout`, 기본 1초).
+- `MatchingCommandSender.send` 는 브로커 기록 확인(ack)으로 끝나는 future 를 돌려준다(`matching.queue.ack-timeout`, 기본 1초 넘으면 실패).
+  기다릴지는 호출자가 정한다 — EXPIRE 와 부하 진입은 기다리고, KIS 틱의 FILL 은 기다리지 않는다. KIS 수신 스레드가 틱마다
+  `linger.ms`·`acks=all` 왕복에 묶이면 다음 틱의 시세까지 늦어지고, 결과를 쓰지 않으니 기다려도 유실은 같다. 실패는 `matching.enqueue{result=fail}` 로 센다.
   확인을 받지 못하면 **다시 보내지 않는다** — 새 offset 이 붙어 워터마크로 거를 수 없는 중복이 된다.
 - 워커는 `validate()` 로 종류별 필수 필드를 확인한다. 실패하면 재시도 없이 DLT 로 보낸다.
   ORDER 는 결과를 알릴 수 있을 만큼(주문·계좌·매수매도)만 보고, 가격·수량이 틀린 주문은 REJECTED 로 알려 증권사가 홀딩을 풀게 한다.

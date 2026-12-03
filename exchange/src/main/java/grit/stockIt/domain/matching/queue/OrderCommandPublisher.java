@@ -12,6 +12,6 @@ public class OrderCommandPublisher {
     private final MatchingCommandSender sender;
 
     public boolean expire(String stockCode, Long orderId) {
-        return sender.send(MatchingCommand.expire(stockCode, orderId, System.currentTimeMillis())).isPresent();
+        return sender.send(MatchingCommand.expire(stockCode, orderId, System.currentTimeMillis())).join().isPresent();
     }
 }
