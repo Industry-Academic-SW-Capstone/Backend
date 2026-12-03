@@ -127,10 +127,11 @@ public class Order extends BaseEntity {
     // 거래소가 알린 누적 체결 수량으로 맞춘다. 통보는 주문마다 순서대로 오지만, 늦게 온 앞선 통보나 다시 온 통보가
     // 되돌리지 않게 큰 쪽을 쓰고 상태도 그 수량으로 정한다.
     public void applyReportedFill(int cumQuantity) {
+        this.filledQuantity = Math.min(this.quantity, Math.max(this.filledQuantity, cumQuantity));
+        // 취소 통보가 앞선 체결 통보보다 먼저 정산될 수 있다(DLT 재처리 등). 체결 수량은 남기되 끝난 상태는 되돌리지 않는다
         if (this.status == OrderStatus.CANCELLED) {
             return;
         }
-        this.filledQuantity = Math.min(this.quantity, Math.max(this.filledQuantity, cumQuantity));
         this.status = this.filledQuantity >= this.quantity ? OrderStatus.FILLED : OrderStatus.PARTIALLY_FILLED;
     }
 

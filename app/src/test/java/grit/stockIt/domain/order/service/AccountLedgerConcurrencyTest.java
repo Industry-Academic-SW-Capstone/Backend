@@ -161,6 +161,24 @@ class AccountLedgerConcurrencyTest extends IntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("같은 주문의 취소 통보가 앞선 체결 통보보다 먼저 정산돼도 체결 수량은 장부에 남는다")
+    void cancelSettledBeforeEarlierFill_filledQuantityKept() {
+        Fixture fixture = transactionTemplate.execute(status -> createFixture(1));
+        Long orderId = fixture.orderIds().get(0);
+
+        fill(fixture.stockCode());
+        ExecutionReport fillReport = OutboxReports.take(jdbcTemplate, fixture.accountId()).get(0);
+        orderCancelService.cancelOnce(fixture.stockCode(), orderId, nextPosition());
+        ExecutionReport cancelReport = OutboxReports.take(jdbcTemplate, fixture.accountId()).get(0);
+
+        // 정산 워커 두 개가 같은 계좌 잠금을 두고 다투다 취소 쪽이 먼저 잡은 순서. 운영에서는 체결 통보가 DLT 를 거쳐 늦게 오면 생긴다
+        apply(cancelReport);
+        apply(fillReport);
+
+        assertThat(violations(fixture, 1)).isEmpty();
+    }
+
+    @Test
     @DisplayName("주문 접수·워커(체결·취소)·정산이 한 계좌를 동시에 고쳐도 현금·홀딩·보유 수량이 장부와 맞는다")
     void concurrentAccountWriters_ledgerConsistent() throws Exception {
         long seed = System.nanoTime();
@@ -284,6 +302,10 @@ class AccountLedgerConcurrencyTest extends IntegrationTestSupport {
     }
 
     private List<String> violations(Fixture fixture) {
+        return violations(fixture, INITIAL_ORDERS + ORDER_THREADS * ORDERS_PER_THREAD);
+    }
+
+    private List<String> violations(Fixture fixture, int expectedOrders) {
         List<String> violations = new ArrayList<>();
         List<OrderRow> orders = jdbcTemplate.query("""
                 SELECT o.order_id, o.status, o.quantity, o.filled_quantity,
@@ -338,7 +360,7 @@ class AccountLedgerConcurrencyTest extends IntegrationTestSupport {
         if (((Number) counts.get("executions")).longValue() != ((Number) counts.get("settlements")).longValue()) {
             violations.add("정산 수 " + counts.get("settlements") + " != 체결 수 " + counts.get("executions"));
         }
-        if (orders.size() != INITIAL_ORDERS + ORDER_THREADS * ORDERS_PER_THREAD) {
+        if (orders.size() != expectedOrders) {
             violations.add("주문 수 " + orders.size() + " — 접수가 일부 빠졌다");
         }
         return violations;
