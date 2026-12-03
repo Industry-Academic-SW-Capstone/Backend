@@ -33,11 +33,13 @@ schema 하나씩 그 서비스의 인스턴스로 옮긴다. 테스트와 로컬
 ## 패키지 구조 (`grit.stockIt`)
 
 ```
-contract/   서비스 사이 메시지 계약 (거래소 통보 ExecutionReport, 토픽 이름) — 필드는 추가만 한다
+contract/   서비스 사이 계약 (메시지, 토픽 이름, 동기 조회 인터페이스). 필드는 추가만 한다
 domain/     비즈니스 모듈 (controller / service / repository / dto / entity)
-global/     횡단 인프라 (config, jwt, exception, websocket, auth, common, util)
+global/     횡단 인프라 (config, jwt, exception, outbox, inbox, shard, kafka, websocket, client)
 job/        배치 작업 (KIS 마스터 파일 다운로드/파싱)
 ```
+
+어느 패키지가 어느 모듈에 있는지는 위 표를 따른다.
 
 ### 도메인 모듈
 
@@ -66,12 +68,24 @@ job/        배치 작업 (KIS 마스터 파일 다운로드/파싱)
 - `exception/` — `GlobalExceptionHandler` + 커스텀 예외(`BadRequestException`, `ForbiddenException`, `UntradeableStockException`)
 - `websocket/` — KIS WebSocket 클라이언트, STOMP 브로커, 구독 관리
 
-## 이벤트 기반 아키텍처
+## 서비스 사이 통신
 
-도메인 이벤트로 주문 매칭과 체결/알림을 디커플링합니다.
+서비스는 Kafka 메시지로 주고받고, 지금 답이 필요한 드문 조회만 동기로 묻는다. 보내는 쪽은 트랜잭션 안의 일을 아웃박스에 적어 커밋된 것만 나가고,
+받는 쪽은 재전달을 거른다(거래소는 워터마크, 나머지는 `processed_event`).
 
-- **`LimitOrderFillEventMessage`** — KIS 체결 틱. `LimitOrderFillEventListener`(@EventListener)가 받아
-  체결 명령을 Kafka `matching.commands` 에 넣습니다. 상세 흐름은 [matching-engine.md](matching-engine.md).
+![서비스 사이 메시지](images/service-messaging.png)
+
+점선은 동기 조회(REST)다. 파티션 수와 서버, 샤드 수는 스테이징 측정 구성이다.
+
+| 토픽 | 키 | 보내는 쪽 → 받는 쪽 |
+|------|----|---------------------|
+| `matching.commands` | 종목 | 시세(FILL), 증권사(ORDER, CANCEL), 거래소(EXPIRE) → 거래소 |
+| `exchange.reports` | 계좌 | 거래소 → 증권사(정산), 시세(열린 주문 구독) |
+| `member.events` | 회원 | 증권사 → 부가(미션, 알림) |
+| `extra.events` | 회원 | 부가 → 증권사(보상 지급, 티어) |
+
+- **체결 명령과 통보 (`matching.commands`, `exchange.reports`)**: KIS 체결 틱(`LimitOrderFillEventMessage`)을 `LimitOrderFillEventListener` 가 받아
+  FILL 명령으로 넣는다. 오더북에서 정산까지의 흐름은 [matching-engine.md](matching-engine.md).
 - **회원 이벤트 (`contract.MemberEvent`, Kafka `member.events`, 키 = 회원)** — 증권사가 회원에게 일어난 일(거래 완료, 체결,
   가입, 랭커 달성, AI 분석 완료)을 부가 서비스에 알립니다. 트랜잭션 안의 일은 `MemberEventOutbox` 로 아웃박스에 적어 커밋된 것만
   나가고, AI 분석 완료만 바로 보냅니다. 미션(`MissionEventConsumer`, 그룹 `mission`)과 알림(`NotificationEventConsumer`,
@@ -80,9 +94,9 @@ job/        배치 작업 (KIS 마스터 파일 다운로드/파싱)
   요청하고(`REWARD_GRANTED`) 티어 변화를 알립니다(`TIER_CHANGED`, 티어가 바뀔 때만). 미션 트랜잭션에서 `ExtraEventOutbox` 로
   아웃박스에 적습니다. 증권사 `ExtraEventConsumer`(그룹 `broker`)가 기본 계좌를 잠그고 지급하면서 보상 기록(`reward_payment`)을
   남기거나 회원 테이블의 티어 복사본을 바꾸며, 같은 이벤트는 `processed_event` 로 한 번만 처리합니다. 랭킹은 이 복사본(`member.tier`)을 읽습니다.
-- **서비스 사이 동기 조회 (`contract.BrokerQueryClient`, `contract.ExtraQueryClient`)** — 지금 답이 필요한 드문 조회만 둡니다.
+- **서비스 사이 동기 조회 (`contract.*QueryClient`)**: 지금 답이 필요한 드문 조회만 둡니다.
   시세 → 거래소: 기동 시 열린 주문(`ExchangeQueryClient`). 부가 → 증권사: 파산 신청 자산, 보유 일수 배치의 보유 회원(묶음으로), 전체 발송 대상 회원. 증권사 → 부가: 대표 칭호 장착 시
-  칭호 존재·보유 여부, 프로필의 보유 칭호. 구현(`LocalBrokerQueryClient`, `LocalExtraQueryClient`)은 지금 같은 프로세스 호출입니다.
+  칭호 존재와 보유 여부, 프로필의 보유 칭호. 같은 프로세스에 구현(`Local*QueryClient`)이 있으면 그것을, 없으면 HTTP 클라이언트(`Http*QueryClient`)를 씁니다(위 "서비스별 실행").
 - **`MissionCompletedEvent`** — 부가 서비스 안의 메모리 이벤트. 미션 트랜잭션이 커밋된 뒤 같은 스레드에서 알림을 보냅니다.
 
 ## 캐싱 전략 (3계층)

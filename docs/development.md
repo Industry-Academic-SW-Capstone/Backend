@@ -42,6 +42,7 @@ docker-compose build          # 백엔드 이미지 재빌드
 | `local` | 로컬 DB/Redis/Kafka (localhost, Kafka 는 `docker-compose up -d kafka kafka-init`) |
 | `dev` | Docker 서비스 (**기본값**) |
 | `prod` | 외부 DB (배포 서버) |
+| `staging` | 스테이징 부하 측정 |
 
 ```bash
 -Dspring.profiles.active=local          # 또는
@@ -87,7 +88,7 @@ SPRING_PROFILES_ACTIVE=local
 
 ## 데이터베이스 마이그레이션
 
-- Flyway SQL: `common/src/main/resources/db/migration/` (현재 `V2`, `V6`~`V20`).
+- Flyway SQL: `common/src/main/resources/db/migration/` (현재 `V2`, `V6`~`V22`).
 - Flyway **자동 실행은 비활성화**되어 있으며 초기화는 `global/config/FlywayConfig.java`가 담당합니다.
 - 새 마이그레이션 추가 시 다음 버전 번호로 `V{n}__{설명}.sql` 파일을 생성합니다.
 - **서비스별 DB**: 거래소·증권사·부가는 각자 DB 인스턴스(그 안에 서비스 이름의 schema)를 쓰고, 시세는 DB 가 없다.
@@ -99,8 +100,4 @@ SPRING_PROFILES_ACTIVE=local
 
 ## 코드 컨벤션
 
-- **Lombok**: `@Getter`, `@Builder`, `@NoArgsConstructor(access = PROTECTED)`, `@Slf4j`
-- **DTO**: `{Action}Request` / `{Domain}Response` (`dto/` 패키지)
-- **REST 경로**: `/api/{domain}`
-- **검증**: 요청 바디에 JSR-303 `@Valid`
-- **API 문서**: SpringDoc OpenAPI 애노테이션(`@Operation`, `@Tag`) → Swagger UI `/swagger-ui/`
+[conventions.md](conventions.md): 코드를 쓰기 전에 읽는다. 위반하면 `./gradlew build` 가 실패한다(Checkstyle, ArchUnit).

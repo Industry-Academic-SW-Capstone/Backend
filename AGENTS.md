@@ -13,7 +13,7 @@ stockIt은 Spring Boot로 구축된 한국 주식 거래 시뮬레이션 플랫�
 - `docs/architecture.md` — 패키지/도메인 구조, 이벤트 흐름, 캐싱
 - `docs/matching-engine.md` — 매칭 엔진 내부 구조 (거래소 오더북과 Kafka 명령·통보, 종목 파티션 단일 작성자, 워터마크, 아웃박스, 취소·만료, 정산, 실패 처리)
 - `docs/websocket.md` — 실시간 스트리밍 설계 (STOMP 설정, 구독 참조 카운팅, KIS WebSocket 클라이언트, 브로드캐스트 흐름)
-- `docs/deployment.md` — CI/CD 파이프라인, Docker Hub, SSH + `docker-compose.prod.yml`, 시크릿, 모니터링
+- `docs/deployment.md`: CI, 서비스별 이미지, 스테이징 구성, 서버 환경변수(샤드 포함), 모니터링. 운영(`toss/main`)과의 관계
 - `docs/development.md` — 로컬 설정, 프로파일, 테스트, 마이그레이션
 - `docs/conventions.md` — **코드 작성 전 필독**: 네이밍 규칙(DTO 접미사, record), 길이 가이드라인, Spring/JPA 규칙, Checkstyle/ArchUnit/JaCoCo 사용법과 baseline
 
@@ -56,7 +56,7 @@ docker-compose --profile load-test run --rm k6 run /scripts/matching-engine-test
 
 ## 아키텍처
 
-**Java 21 / Spring Boot 3.5.6 / Gradle**, PostgreSQL 17(운영은 아직 15), Redis 7, Kafka 3.9(KRaft), Flyway 마이그레이션 사용.
+**Java 21 / Spring Boot 3.5.6 / Gradle**, PostgreSQL 17, Redis 7, Kafka 3.9(KRaft), Flyway 마이그레이션 사용.
 
 ### Gradle 모듈
 
@@ -119,7 +119,7 @@ Flyway SQL 스크립트는 `common/src/main/resources/db/migration/`에 있습�
 
 ## CI/CD
 
-GitHub Actions(`.github/workflows/ci-cd.yml`): JDK 21 Temurin으로 빌드하고, Docker 이미지를 `${DOCKER_USERNAME}/stockit`에 푸시하며(태그: 브랜치 ref, `<branch>-<sha>`, 기본 브랜치에서는 `latest`), SSH로 배포합니다. CD는 `main` 브랜치 푸시 시 트리거됩니다.
+`develop`이 주 개발 브랜치이고, **실제 운영은 `toss/main` 브랜치**입니다(Kafka와 Redis 없는 단일 서버 구성, 배포 절차는 그 브랜치의 `docs/deployment.md`). `main`은 더 이상 쓰지 않습니다. `develop`에서는 GitHub Actions(`.github/workflows/ci-cd.yml`)가 PR을 JDK 21 Temurin으로 빌드하고 테스트하며, 배포는 일어나지 않습니다. `docs/deployment.md` 참고.
 
 ## 코드 컨벤션
 
