@@ -77,7 +77,7 @@ class MatchingQueueFlowIntegrationTest extends KafkaIntegrationTestSupport {
         BuyOrder buy = transactionTemplate.execute(status -> createBuyOrder());
 
         fillCommandPublisher.publish(buy.stockCode(), new LimitOrderFillEvent(
-                UUID.randomUUID().toString(), OrderMethod.SELL, PRICE, 1, System.currentTimeMillis()));
+                UUID.randomUUID().toString(), OrderMethod.SELL, PRICE, 1, System.currentTimeMillis())).join();
 
         await().atMost(WAIT).until(() -> executionOf(buy.orderId()) != null
                 && settlementRepository.existsByExecutionId(executionOf(buy.orderId()).getExecutionId()));
@@ -101,7 +101,7 @@ class MatchingQueueFlowIntegrationTest extends KafkaIntegrationTestSupport {
         transactionTemplate.executeWithoutResult(status -> orderCommandOutbox.cancel(buy.stockCode(), buy.orderId()));
         await().atMost(WAIT).until(() -> pendingOutbox(buy.stockCode()) == 0);
         FillDispatchResult.Queued fill = (FillDispatchResult.Queued) fillCommandPublisher.publish(buy.stockCode(),
-                new LimitOrderFillEvent(UUID.randomUUID().toString(), OrderMethod.SELL, PRICE, 1, System.currentTimeMillis()));
+                new LimitOrderFillEvent(UUID.randomUUID().toString(), OrderMethod.SELL, PRICE, 1, System.currentTimeMillis())).join();
 
         await().atMost(WAIT).until(() -> lastOffsetOf(fill.partition()) >= fill.offset());
 

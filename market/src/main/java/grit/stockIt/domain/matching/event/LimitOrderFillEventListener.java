@@ -22,6 +22,7 @@ public class LimitOrderFillEventListener {
                 message.quantity(),
                 message.eventTimestamp()
         );
+        // 결과를 기다리지 않는다. KIS 수신 스레드가 틱마다 브로커 확인에 묶이면 다음 틱의 시세까지 늦어진다.
         fillCommandPublisher.publish(message.stockCode(), event);
     }
 }

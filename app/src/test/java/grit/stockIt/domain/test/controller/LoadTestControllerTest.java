@@ -1,5 +1,6 @@
 package grit.stockIt.domain.test.controller;
 
+import grit.stockIt.domain.matching.service.FillCommandPublisher;
 import grit.stockIt.domain.matching.service.FillDispatchResult;
 import grit.stockIt.domain.order.entity.OrderMethod;
 import grit.stockIt.domain.test.dto.MockExecutionAcceptedResponse;
@@ -10,8 +11,13 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
 import java.math.BigDecimal;
+import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 @DisplayName("LoadTestController 응답 코드")
 class LoadTestControllerTest {
@@ -39,6 +45,8 @@ class LoadTestControllerTest {
     }
 
     private LoadTestController controllerReturning(FillDispatchResult result) {
-        return new LoadTestController((stockCode, event) -> result);
+        FillCommandPublisher publisher = mock(FillCommandPublisher.class);
+        when(publisher.publish(anyString(), any())).thenReturn(CompletableFuture.completedFuture(result));
+        return new LoadTestController(publisher);
     }
 }

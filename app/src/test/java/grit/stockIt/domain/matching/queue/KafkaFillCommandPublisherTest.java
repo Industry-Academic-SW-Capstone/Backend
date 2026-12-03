@@ -50,7 +50,7 @@ class KafkaFillCommandPublisherTest {
         when(kafkaTemplate.send(anyString(), anyString(), any(MatchingCommand.class)))
                 .thenReturn(CompletableFuture.completedFuture(sendResult(7, 42L)));
 
-        FillDispatchResult result = publisher.publish(STOCK_CODE, EVENT);
+        FillDispatchResult result = publisher.publish(STOCK_CODE, EVENT).join();
 
         assertThat(result).isEqualTo(new FillDispatchResult.Queued(7, 42L));
         ArgumentCaptor<MatchingCommand> captor = ArgumentCaptor.forClass(MatchingCommand.class);
@@ -80,18 +80,18 @@ class KafkaFillCommandPublisherTest {
         when(kafkaTemplate.send(anyString(), anyString(), any(MatchingCommand.class)))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker down")));
 
-        assertThat(publisher.publish(STOCK_CODE, EVENT)).isInstanceOf(FillDispatchResult.Failed.class);
+        assertThat(publisher.publish(STOCK_CODE, EVENT).join()).isInstanceOf(FillDispatchResult.Failed.class);
         assertThat(enqueueCount("fail")).isEqualTo(1.0);
     }
 
     @Test
-    @DisplayName("확인이 제한 시간 안에 오지 않으면 기다리지 않고 실패를 돌려준다")
+    @DisplayName("확인이 제한 시간 안에 오지 않으면 실패로 끝난다")
     void publish_ackTimeout_returnsFailed() {
         when(kafkaTemplate.send(anyString(), anyString(), any(MatchingCommand.class)))
                 .thenReturn(new CompletableFuture<>());
 
         long start = System.nanoTime();
-        FillDispatchResult result = publisher.publish(STOCK_CODE, EVENT);
+        FillDispatchResult result = publisher.publish(STOCK_CODE, EVENT).join();
 
         assertThat(result).isInstanceOf(FillDispatchResult.Failed.class);
         assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
@@ -103,7 +103,25 @@ class KafkaFillCommandPublisherTest {
         when(kafkaTemplate.send(anyString(), anyString(), any(MatchingCommand.class)))
                 .thenThrow(new IllegalStateException("max.block.ms exceeded"));
 
-        assertThat(publisher.publish(STOCK_CODE, EVENT)).isInstanceOf(FillDispatchResult.Failed.class);
+        assertThat(publisher.publish(STOCK_CODE, EVENT).join()).isInstanceOf(FillDispatchResult.Failed.class);
+    }
+
+    @Test
+    @DisplayName("브로커 확인 전에 돌아온다 — 기다릴지는 호출자가 정하고, 확인이 오면 그때 성공을 센다")
+    void publish_returnsBeforeAck_countsOnAck() {
+        CompletableFuture<SendResult<String, MatchingCommand>> ack = new CompletableFuture<>();
+        when(kafkaTemplate.send(anyString(), anyString(), any(MatchingCommand.class))).thenReturn(ack);
+
+        CompletableFuture<FillDispatchResult> result = publisher.publish(STOCK_CODE, EVENT);
+
+        assertThat(result).isNotDone();
+        assertThat(enqueueCount("ok")).isZero();
+
+        ack.complete(sendResult(7, 42L));
+
+        assertThat(result.join()).isEqualTo(new FillDispatchResult.Queued(7, 42L));
+        assertThat(enqueueCount("ok")).isEqualTo(1.0);
+        assertThat(registry.get("matching.enqueue.latency").timer().count()).isEqualTo(1);
     }
 
     private double enqueueCount(String result) {
