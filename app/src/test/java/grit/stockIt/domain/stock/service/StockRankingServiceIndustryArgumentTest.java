@@ -56,7 +56,7 @@ class StockRankingServiceIndustryArgumentTest {
         when(kisTokenManager.getAccessToken()).thenReturn("test-access-token");
 
         KisApiProperties kisApiProperties =
-                new KisApiProperties("http://unused", "test-appkey", "test-appsecret");
+                new KisApiProperties("http://unused", "ws://unused", "test-appkey", "test-appsecret");
 
         stockRepository = mock(StockRepository.class);
         industryRepository = mock(IndustryRepository.class);

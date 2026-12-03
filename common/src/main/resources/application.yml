@@ -119,7 +119,8 @@ kis:
     # KIS API 호출 속도 제한(초당). KIS가 초당 30건을 막으므로 여유를 둔 값이다.
     # 랭킹 배치가 캐시 미스 종목을 이 속도로 순차 조회한다.
     rate-limit-per-second: ${KIS_API_RATE_LIMIT_PER_SECOND:25.0}
-    url: "https://openapi.koreainvestment.com:9443"
+    url: ${KIS_API_URL:https://openapi.koreainvestment.com:9443}
+    websocket-url: ${KIS_WEBSOCKET_URL:ws://ops.koreainvestment.com:21000}
     appkey: ${KIS_API_APPKEY}
     appsecret: ${KIS_API_APPSECRET}
   api-app-key: ${KIS_API_APPKEY:}
