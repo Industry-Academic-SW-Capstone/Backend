@@ -108,6 +108,13 @@ stockit:
     search-path: ${DB_SEARCH_PATH:}
   internal-api:
     enabled: false
+  websocket:
+    # 읽지 않는 사용자가 공유 전송 스레드와 힙을 묶지 못하게 하는 한도. 기본값은 Spring 10s·512KB, Tomcat 20s, 대기열 무제한
+    outbound:
+      send-time-limit: ${WEBSOCKET_SEND_TIME_LIMIT:2s}
+      send-buffer-size-limit: ${WEBSOCKET_SEND_BUFFER_SIZE_LIMIT:64KB}
+      blocking-send-timeout: ${WEBSOCKET_BLOCKING_SEND_TIMEOUT:1s}
+      queue-capacity: ${WEBSOCKET_OUTBOUND_QUEUE_CAPACITY:100000}
   services:
     market-url: ${MARKET_URL:http://localhost:8091}
     exchange-url: ${EXCHANGE_URL:http://localhost:8092}
