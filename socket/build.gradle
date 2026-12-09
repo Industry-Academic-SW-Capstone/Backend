@@ -1,0 +1,28 @@
+apply plugin: 'org.springframework.boot'
+
+// 소켓 서버: 사용자 웹소켓(STOMP)만 받는다. Redis 로 받은 시세를 논블로킹으로 팬아웃한다.
+// common 은 servlet·JPA·Security 를 끌고 와 WebFlux 서버로 뜨지 않으므로 contract 에만 기댄다.
+dependencies {
+	implementation project(':contract')
+	implementation 'org.springframework.boot:spring-boot-starter-webflux'
+	implementation 'org.springframework.boot:spring-boot-starter-data-redis-reactive'
+	implementation 'org.springframework.boot:spring-boot-starter-actuator'
+	implementation 'io.micrometer:micrometer-registry-prometheus'
+	// 리눅스에서 Netty·Lettuce 가 JDK Selector 대신 epoll 을 직접 쓴다
+	runtimeOnly 'io.netty:netty-transport-native-epoll::linux-x86_64'
+
+	testImplementation 'org.springframework.boot:spring-boot-starter-test'
+	testImplementation 'io.projectreactor:reactor-test'
+	testImplementation platform('org.testcontainers:testcontainers-bom:1.21.4')
+	testImplementation 'org.testcontainers:testcontainers'
+	testImplementation 'org.testcontainers:junit-jupiter'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') {
+	useJUnitPlatform()
+}
+
+bootJar {
+	archiveFileName = 'stockit-socket.jar'
+}

@@ -20,10 +20,11 @@ COPY market/build.gradle market/
 COPY exchange/build.gradle exchange/
 COPY broker/build.gradle broker/
 COPY extra/build.gradle extra/
+COPY socket/build.gradle socket/
 COPY app/build.gradle app/
 RUN chmod +x ./gradlew && ./gradlew :app:dependencies
 
-# 소스 코드를 복사하고 실행 jar 를 모두 만든다(app·market·exchange·broker·extra).
+# 소스 코드를 복사하고 실행 jar 를 모두 만든다(app·market·exchange·broker·extra·socket).
 # 이 단계에는 MODULE 을 쓰지 않는다 — 서비스 이미지 넷과 app 이미지가 이 단계를 캐시로 함께 쓴다.
 COPY . .
 RUN ./gradlew bootJar
@@ -31,7 +32,7 @@ RUN ./gradlew bootJar
 FROM ${RUNTIME_IMAGE}
 WORKDIR /app
 
-# 어느 실행 jar 를 담을지. app(넷을 한 프로세스로, 기본) 또는 market·exchange·broker·extra.
+# 어느 실행 jar 를 담을지. app(넷을 한 프로세스로, 기본) 또는 market·exchange·broker·extra·socket.
 ARG MODULE=app
 
 # 보안을 위해 non-root 유저 생성 및 사용
