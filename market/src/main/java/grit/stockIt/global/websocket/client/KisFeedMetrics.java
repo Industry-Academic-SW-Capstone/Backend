@@ -7,8 +7,8 @@ import org.springframework.stereotype.Component;
 
 import java.util.concurrent.TimeUnit;
 
-// KIS 실시간 프레임 하나를 수신 스레드가 붙잡고 있는 시간. 파싱·브로드캐스트·체결 명령 발행이 모두 이 스레드에서 돌아,
-// 길어지면 다음 프레임이 소켓에 쌓인다. 사용자 팬아웃(SimpleBroker 구독자 탐색)도 convertAndSend 를 부른 이 스레드에서 돈다.
+// KIS 실시간 프레임 하나를 수신 스레드가 붙잡고 있는 시간. 파싱·시세 publish·체결 명령 발행이 모두 이 스레드에서 돌아,
+// 길어지면 다음 프레임이 소켓에 쌓인다. 시세는 Redis 에 한 번 publish 할 뿐이라 사용자 수와 무관해야 한다.
 @Component
 public class KisFeedMetrics {
 

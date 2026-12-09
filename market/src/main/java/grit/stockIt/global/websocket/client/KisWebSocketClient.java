@@ -1,6 +1,7 @@
 package grit.stockIt.global.websocket.client;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import grit.stockIt.contract.MarketFeedType;
 import grit.stockIt.domain.order.entity.OrderMethod;
 import grit.stockIt.global.websocket.dto.StockOrderBookResponse;
 import grit.stockIt.global.websocket.dto.StockPriceUpdateResponse;
@@ -8,12 +9,12 @@ import grit.stockIt.global.auth.KisTokenManager;
 import grit.stockIt.global.config.KisApiProperties;
 import grit.stockIt.global.websocket.dto.KisWebSocketRequest;
 import grit.stockIt.global.websocket.dto.KisWebSocketResponse;
+import grit.stockIt.global.websocket.feed.MarketFeedPublisher;
 import grit.stockIt.global.websocket.manager.WebSocketSubscriptionManager;
 import grit.stockIt.domain.matching.event.LimitOrderFillEventMessage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -43,7 +44,7 @@ public class KisWebSocketClient extends TextWebSocketHandler {
     
     private final KisTokenManager kisTokenManager;
     private final KisApiProperties kisApiProperties;
-    private final SimpMessagingTemplate messagingTemplate;
+    private final MarketFeedPublisher marketFeedPublisher;
     private final ObjectMapper objectMapper;
     private final WebSocketSubscriptionManager subscriptionManager;
     private final ApplicationEventPublisher applicationEventPublisher;
@@ -333,10 +334,7 @@ public class KisWebSocketClient extends TextWebSocketHandler {
                         parseLongValue(output.volume())
                 );
                 
-                messagingTemplate.convertAndSend(
-                        "/topic/stock/" + updateDto.stockCode(),
-                        updateDto
-                );
+                marketFeedPublisher.publish(MarketFeedType.TRADE, updateDto.stockCode(), updateDto);
                 
                 log.debug("체결가 초기 응답 전송: {} - {}원", updateDto.stockCode(), updateDto.currentPrice());
             } else if ("H0STASP0".equals(trId)) {
@@ -436,11 +434,8 @@ public class KisWebSocketClient extends TextWebSocketHandler {
                     parseLongValue(volume)
             );
             
-            // 클라이언트에게 브로드캐스트
-            messagingTemplate.convertAndSend(
-                    "/topic/stock/" + updateDto.stockCode(),
-                    updateDto
-            );
+            // 사용자에게는 소켓 서버가 나눠 보낸다
+            marketFeedPublisher.publish(MarketFeedType.TRADE, updateDto.stockCode(), updateDto);
             
             log.debug("시세 업데이트 전송: {} - {}원 ({})", 
                     updateDto.stockCode(), updateDto.currentPrice(), updateDto.changeSign());
@@ -469,11 +464,8 @@ public class KisWebSocketClient extends TextWebSocketHandler {
             
             StockOrderBookResponse orderBookDto = StockOrderBookResponse.from(dataFields);
             
-            // 클라이언트에게 브로드캐스트
-            messagingTemplate.convertAndSend(
-                    "/topic/stock/" + orderBookDto.stockCode() + "/orderbook",
-                    orderBookDto
-            );
+            // 사용자에게는 소켓 서버가 나눠 보낸다
+            marketFeedPublisher.publish(MarketFeedType.ORDER_BOOK, orderBookDto.stockCode(), orderBookDto);
             
             log.debug("호가 업데이트 전송: {} - 매도1: {}, 매수1: {}", 
                     orderBookDto.stockCode(),
@@ -612,7 +604,7 @@ public class KisWebSocketClient extends TextWebSocketHandler {
             Set<String> allStocks = new HashSet<>(subscriptionManager.getAllSubscribedStocks());
             allStocks.addAll(subscribedStocks);
             
-            if (allStocks.isEmpty() && subscribedOrderBooks.isEmpty()) {
+            if (allStocks.isEmpty() && subscribedOrderBooks.isEmpty() && subscriptionManager.getOrderBookViewerStocks().isEmpty()) {
                 log.info("재구독할 종목 없음");
                 return;
             }
@@ -623,6 +615,7 @@ public class KisWebSocketClient extends TextWebSocketHandler {
             // allStocks를 사용하여 subscriptionManager의 상태까지 포함한 모든 종목 재구독
             Set<String> stocksToResubscribe = new HashSet<>(allStocks);
             Set<String> orderBooksToResubscribe = new HashSet<>(subscribedOrderBooks);
+            orderBooksToResubscribe.addAll(subscriptionManager.getOrderBookViewerStocks());
             subscribedStocks.clear();
             subscribedOrderBooks.clear();
             

@@ -1,10 +1,9 @@
 apply plugin: 'org.springframework.boot'
 
-// 시세: KIS 웹소켓, 프론트 STOMP 브로드캐스트, 체결 틱 → FILL 명령, 현재가 캐시, 열린 주문에 따른 구독.
+// 시세: KIS 웹소켓, 시세를 Redis 에 publish(사용자 전달은 socket), 체결 틱 → FILL 명령, 현재가 캐시, KIS 구독 대조.
 dependencies {
 	api project(':common')
 	api 'org.springframework.boot:spring-boot-starter-websocket'
-	api 'org.springframework:spring-messaging'
 
 	runtimeOnly 'org.postgresql:postgresql'
 
