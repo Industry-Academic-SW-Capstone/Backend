@@ -7,13 +7,14 @@ stockIt의 패키지 구조, 도메인 책임, 이벤트 흐름, 캐싱 전략�
 
 | 모듈 | 담는 것 | 의존 |
 |------|---------|------|
-| `contract` | 서비스 사이 메시지(`ExecutionReport`·`MatchingCommand`·`MemberEvent`·`ExtraEvent`), 동기 조회 인터페이스(`*QueryClient`, `MarketPriceCache`), 함께 쓰는 값(`OrderMethod`·`OrderType`·`PriceChangeSign`) | 없음 |
+| `contract` | 서비스 사이 메시지(`ExecutionReport`·`MatchingCommand`·`MemberEvent`·`ExtraEvent`), 동기 조회 인터페이스(`*QueryClient`, `MarketPriceCache`), 함께 쓰는 값(`OrderMethod`·`OrderType`·`PriceChangeSign`), 시세 Redis 채널·키 이름(`MarketFeedType`·`MarketFeedViewers`) | 없음 |
 | `common` | `global/` 공통 인프라 — 아웃박스·인박스, JWT·보안, 예외, Kafka 실패 처리, DLT 재처리, KIS 토큰, Redis·JPA·Flyway 설정, 현재가 캐시 Redis 구현, 내부 HTTP 클라이언트 생성. 설정 리소스(application*.yml·kafka.yml)와 마이그레이션 | `contract` |
-| `market` | 시세 — `global/websocket/`, KIS 체결 틱 → FILL 명령(`domain/matching` 의 일부), 열린 주문에 따른 구독, 부하 진입점 | `common` |
+| `market` | 시세 — `global/websocket/`(KIS 수신, 시세를 Redis 에 publish, KIS 구독 대조), KIS 체결 틱 → FILL 명령(`domain/matching` 의 일부), 열린 주문에 따른 구독, 부하 진입점 | `common` |
 | `exchange` | 거래소 — `domain/matching/` (오더북·체결·취소·만료) | `common` |
 | `broker` | 증권사 — `domain/` 의 order·settlement·execution·account·member·auth·contest·ranking·stock·llm·industry, `job/` | `common` |
 | `extra` | 부가 — `domain/` 의 mission·notification·title | `common` |
-| `app` | 넷을 한 프로세스로 띄우는 실행 모듈(`StockItApplication`), 서비스를 넘나드는 흐름 테스트 | 네 서비스 |
+| `socket` | 소켓 서버 — 사용자 웹소켓(STOMP)만 받아 Redis 로 받은 시세를 논블로킹으로 팬아웃(`grit.stockIt.socket`, WebFlux). 여러 대로 늘린다. 테스트도 이 모듈에 있다 | `contract` |
+| `app` | 네 서비스를 한 프로세스로 띄우는 실행 모듈(`StockItApplication`), 서비스를 넘나드는 흐름 테스트. 소켓 서버는 넣지 않는다(servlet 과 reactive 서버를 한 프로세스에 둘 수 없다) | 네 서비스 |
 
 서비스 모듈끼리는 의존하지 않는다 — Gradle 이 막는다.
 
@@ -61,12 +62,12 @@ job/        배치 작업 (KIS 마스터 파일 다운로드/파싱)
 
 ### 공통 인프라 (`global/`)
 
-- `config/` — Security, WebSocket(STOMP), Redis, JPA, Cache, Flyway, Swagger, 외부 API properties
+- `config/` — Security, Redis, JPA, Cache, Flyway, Swagger, 외부 API properties
 - `outbox/` — 아웃박스(업무 트랜잭션에 메시지를 함께 적고 릴레이가 Kafka 로 보냄)
 - `jwt/` — JWT 필터 및 토큰 서비스. 토큰에 회원 번호(`mid`)와 이메일을 싣고, 필터는 회원 테이블을 읽지 않고 토큰만으로
   `LoginMember`(principal)를 세웁니다. 회원 번호가 필요한 곳은 `@AuthenticationPrincipal LoginMember` 또는 `LoginMember.current()`
 - `exception/` — `GlobalExceptionHandler` + 커스텀 예외(`BadRequestException`, `ForbiddenException`, `UntradeableStockException`)
-- `websocket/` — KIS WebSocket 클라이언트, STOMP 브로커, 구독 관리
+- `websocket/` — KIS WebSocket 클라이언트, 시세 publish, KIS 구독 관리
 
 ## 서비스 사이 통신
 
@@ -109,14 +110,12 @@ job/        배치 작업 (KIS 마스터 파일 다운로드/파싱)
 
 ## WebSocket / STOMP
 
-- 연결 엔드포인트: `/ws` (SockJS)
-- 클라이언트 구독 prefix: `/topic`, `/queue` (SimpleBroker 브로드캐스트)
-- 서버 수신 prefix: `/app`
-- 설정: `global/config/WebSocketConfig.java`
-- KIS 실시간 시세는 `global/websocket/client/KisWebSocketClient`가 수신하며,
-  구독 관리는 `WebSocketSubscriptionManager` / `OrderSubscriptionCoordinator`가 담당합니다. 열린 주문은 시세가 `exchange.reports`(그룹 `market`)로 따라갑니다.
+- 사용자 연결은 소켓 서버(`socket`)의 `/ws` — 순수 WebSocket 위 STOMP, 구독 목적지 `/topic/stock/{code}`·`/topic/stock/{code}/orderbook`
+- 시세 서버(`market`)는 KIS 실시간 시세를 `global/websocket/client/KisWebSocketClient`로 받아 Redis Pub/Sub(`md:trade:{code}`·`md:orderbook:{code}`)에 한 번 publish 하고,
+  소켓 서버들이 받아 구독자에게 나눠 보냅니다.
+- KIS 구독은 소켓 서버들이 Redis 에 적은 구독자 종목(`ViewerSubscriptionReconciler`)과 열린 주문(`OrderSubscriptionCoordinator`, `exchange.reports` 그룹 `market`)으로 정합니다.
 
-> 서버 주도 스트리밍 모델, 구독 참조 카운팅, 브로드캐스트 흐름 등 상세는 [websocket.md](websocket.md).
+> 구조, KIS 구독 대조, 소켓 서버의 STOMP 처리와 느린 사용자 처리 등 상세는 [websocket.md](websocket.md).
 
 ## JSON 컨벤션
 

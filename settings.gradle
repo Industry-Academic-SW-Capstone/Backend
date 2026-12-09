@@ -1,5 +1,6 @@
 rootProject.name = 'stockIt'
 
 // 계약(contract)과 공통 인프라(common) 위에 네 서비스가 있다. 서비스끼리는 의존하지 않는다 — 빌드가 막는다.
+// socket 은 사용자 웹소켓만 받는 논블로킹 서버라 common(servlet·JPA) 없이 contract 에만 기댄다.
 // app 은 넷을 한 프로세스로 띄우는 과도기 실행 모듈이다(로컬 개발, 서비스를 넘나드는 흐름 테스트).
-include 'contract', 'common', 'market', 'exchange', 'broker', 'extra', 'app'
+include 'contract', 'common', 'market', 'exchange', 'broker', 'extra', 'socket', 'app'

@@ -12,7 +12,7 @@ stockIt은 Spring Boot로 구축된 한국 주식 거래 시뮬레이션 플랫�
 
 - `docs/architecture.md` — 패키지/도메인 구조, 이벤트 흐름, 캐싱
 - `docs/matching-engine.md` — 매칭 엔진 내부 구조 (거래소 오더북과 Kafka 명령·통보, 종목 파티션 단일 작성자, 워터마크, 아웃박스, 취소·만료, 정산, 실패 처리)
-- `docs/websocket.md` — 실시간 스트리밍 설계 (STOMP 설정, 구독 참조 카운팅, KIS WebSocket 클라이언트, 브로드캐스트 흐름)
+- `docs/websocket.md` — 실시간 스트리밍 설계 (시세 서버 → Redis Pub/Sub → 소켓 서버, KIS 구독 대조, 소켓 서버의 STOMP·느린 사용자 처리)
 - `docs/deployment.md`: CI, 서비스별 이미지, 스테이징 구성, 서버 환경변수(샤드 포함), 모니터링. 운영(`toss/main`)과의 관계
 - `docs/development.md` — 로컬 설정, 프로파일, 테스트, 마이그레이션
 - `docs/conventions.md` — **코드 작성 전 필독**: 네이밍 규칙(DTO 접미사, record), 길이 가이드라인, Spring/JPA 규칙, Checkstyle/ArchUnit/JaCoCo 사용법과 baseline
@@ -38,7 +38,7 @@ stockIt은 Spring Boot로 구축된 한국 주식 거래 시뮬레이션 플랫�
 
 # 실행
 ./gradlew :app:bootRun       # 네 서비스를 한 프로세스로
-./gradlew :broker:bootRun    # 서비스 하나만 (market·exchange·broker·extra, docs/development.md)
+./gradlew :broker:bootRun    # 서비스 하나만 (market·exchange·broker·extra·socket, docs/development.md)
 
 # 테스트
 ./gradlew test                                    # 전체 테스트 실행
@@ -60,7 +60,7 @@ docker-compose --profile load-test run --rm k6 run /scripts/matching-engine-test
 
 ### Gradle 모듈
 
-한 저장소 멀티 모듈입니다: `contract`(서비스 사이 계약) · `common`(공통 인프라·설정 리소스·마이그레이션) · `market`(시세) · `exchange`(거래소) · `broker`(증권사) · `extra`(부가) · `app`(넷을 한 프로세스로 띄우는 실행 모듈, 서비스를 넘나드는 테스트). 네 서비스는 각자 실행 클래스(`grit.launch.<서비스>`)와 실행 jar 가 있고, 각 모듈 테스트는 그 서비스가 혼자 뜨는지 확인합니다. 서비스 모듈끼리는 의존할 수 없습니다(빌드 실패). 패키지 이름은 모듈과 무관하게 `grit.stockIt.…` 그대로입니다. 자세한 배치는 `docs/architecture.md`.
+한 저장소 멀티 모듈입니다: `contract`(서비스 사이 계약) · `common`(공통 인프라·설정 리소스·마이그레이션) · `market`(시세) · `exchange`(거래소) · `broker`(증권사) · `extra`(부가) · `socket`(사용자 웹소켓만 받는 소켓 서버, WebFlux, `contract` 에만 의존) · `app`(네 서비스를 한 프로세스로 띄우는 실행 모듈, 서비스를 넘나드는 테스트. 소켓 서버는 넣지 않는다). 네 서비스는 각자 실행 클래스(`grit.launch.<서비스>`)와 실행 jar 가 있고, 각 모듈 테스트는 그 서비스가 혼자 뜨는지 확인합니다. 서비스 모듈끼리는 의존할 수 없습니다(빌드 실패). 패키지 이름은 모듈과 무관하게 `grit.stockIt.…` 그대로입니다. 자세한 배치는 `docs/architecture.md`.
 
 ### 패키지 구조 (`grit.stockIt`)
 
@@ -77,10 +77,10 @@ docker-compose --profile load-test run --rm k6 run /scripts/matching-engine-test
   - `mission` / `title` / `industry` — 게이미피케이션 및 분류
 
 - **`global/`** — 횡단 관심사(cross-cutting) 인프라:
-  - `config/` — Security, WebSocket(STOMP), Redis, JPA, Cache, Flyway, Swagger, 외부 API 프로퍼티
+  - `config/` — Security, Redis, JPA, Cache, Flyway, Swagger, 외부 API 프로퍼티
   - `jwt/` — JWT 필터 및 토큰 서비스
   - `exception/` — GlobalExceptionHandler와 커스텀 예외(BadRequestException, ForbiddenException, UntradeableStockException)
-  - `websocket/` — KIS WebSocket 클라이언트, STOMP 브로커, 구독 관리
+  - `websocket/` — KIS WebSocket 클라이언트, 시세 publish(Redis), KIS 구독 관리
 
 - **`job/`** — 배치 작업 (KIS 마스터 파일 다운로드/파싱)
 
@@ -89,7 +89,7 @@ docker-compose --profile load-test run --rm k6 run /scripts/matching-engine-test
 - **명령 큐**: 체결·취소·만료는 Kafka `matching.commands`(종목 키) → 종목 파티션 워커, 체결 결과는 `exchange.reports`(계좌 키) → 정산 워커
 - **이벤트 기반**: 체결·정산과 미션·알림은 Kafka 이벤트(`exchange.reports`, `member.events`, `extra.events`)와 아웃박스로 디커플링
 - **3단계 캐싱**: Redis(분산) + Caffeine(로컬 랭킹) + `@Cacheable`
-- **WebSocket**: `/ws`에서 SockJS 위 STOMP, 토픽은 `/topic`·`/queue`, 앱 prefix는 `/app`
+- **WebSocket**: 소켓 서버(`socket`)의 `/ws`에서 순수 WebSocket 위 STOMP, 토픽은 `/topic/stock/{code}`·`/topic/stock/{code}/orderbook`. 시세 서버가 Redis Pub/Sub 으로 한 번 보내고 소켓 서버들이 팬아웃
 - **JSON 컨벤션**: Jackson SNAKE_CASE — Java camelCase가 API 응답에서 snake_case로 자동 변환
 - **모니터링**: Spring Actuator + Micrometer → Prometheus 메트릭; PostgreSQL 슬로우 쿼리 모니터링은 `pg_stat_statements` 사용(`monitoring/` 참고)
 

@@ -9,8 +9,8 @@
 #    이미지는 한 번 빌드해 Docker Hub 로 나눈다 — 서버마다 Gradle 빌드를 돌리지 않는다.
 #      빌드(Mac 이면 플랫폼 지정 — 서버는 x86):
 #        IMAGE_REPO=<도커허브 계정> IMAGE_TAG=msa-$(git rev-parse --short HEAD) DOCKER_DEFAULT_PLATFORM=linux/amd64 \
-#          docker compose -f docker-compose.staging-app.yml build market exchange broker extra
-#        IMAGE_REPO=… IMAGE_TAG=… docker compose -f docker-compose.staging-app.yml push market exchange broker extra
+#          docker compose -f docker-compose.staging-app.yml build market exchange broker extra socket
+#        IMAGE_REPO=… IMAGE_TAG=… docker compose -f docker-compose.staging-app.yml push market exchange broker extra socket
 #      서버 .env 에 같은 IMAGE_REPO · IMAGE_TAG 를 두고 위 pull · up.
 #
 # ② 한 서버에 넷 + 게이트웨이 (8단계 동작 확인)
@@ -33,7 +33,8 @@
 #
 # 포트 (호스트)
 #   8091~8094   시세·거래소·증권사·부가의 입구. k6 와 다른 서버의 서비스(내부 조회)가 여기로 붙는다
-#   9091~9094   서비스별 관리 포트(액추에이터) — 모니터링 호스트가 스크레이프한다
+#   8095        소켓 서버 웹소켓(/ws)
+#   9091~9095   서비스별 관리 포트(액추에이터) — 모니터링 호스트가 스크레이프한다
 #   8080        게이트웨이(② 에서만) — 경로로 서비스를 고른다(traefik/staging-routes.yml)
 #
 # 메모리: 예전 단일 backend 는 4g 였다. ① 은 서버(8 GiB)마다 서비스 하나라 *_MEM_LIMIT 으로 키울 수 있다.
@@ -158,6 +159,28 @@ services:
       FIREBASE_CREDENTIALS_BASE64: ${FIREBASE_CREDENTIALS_BASE64:-}
     logging: *logging
 
+  # 소켓 서버 — 사용자 웹소켓만 받는다. 시세는 Redis 로 받는다(시세 서버가 publish). 구독자가 많으면 여러 대로 늘린다.
+  # common 설정(staging 프로필)을 읽지 않으므로 필요한 것만 준다.
+  socket:
+    image: ${IMAGE_REPO:-local}/stockit-socket:${IMAGE_TAG:-latest}
+    build:
+      <<: *service-build
+      args:
+        MODULE: socket
+    container_name: socket
+    ports:
+      - "8095:8080"
+      - "9095:8081"
+    restart: unless-stopped
+    mem_limit: ${SOCKET_MEM_LIMIT:-1g}
+    environment:
+      SERVER_PORT: "8080"
+      MANAGEMENT_SERVER_PORT: "8081"
+      SPRING_REDIS_HOST: ${SPRING_REDIS_HOST}
+      SPRING_REDIS_PORT: ${SPRING_REDIS_PORT:-6379}
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS}
+    logging: *logging
+
   # 게이트웨이 — 경로로 서비스를 고른다. /internal/** 은 어느 서비스로도 보내지 않는다(내부망 전용).
   # 한 서버에 넷을 띄울 때(②)만. 서버마다 서비스 하나(①)면 서비스 이름을 주고 up 하므로 뜨지 않는다.
   gateway:
@@ -178,6 +201,7 @@ services:
       - exchange
       - broker
       - extra
+      - socket
     logging: *logging
 
   # 호스트 지표는 그 호스트 위에서만 수집할 수 있으므로 여기 남긴다. ① 이면 서버마다 서비스와 함께 띄운다.

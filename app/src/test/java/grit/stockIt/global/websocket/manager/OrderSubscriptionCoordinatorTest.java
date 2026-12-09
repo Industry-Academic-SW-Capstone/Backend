@@ -57,7 +57,7 @@ class OrderSubscriptionCoordinatorTest {
     @Test
     @DisplayName("보는 사람이 있으면 주문이 모두 닫혀도 구독을 유지한다")
     void viewerPresent_keepsSubscription() {
-        subscriptionManager.incrementSubscribers(STOCK);
+        subscriptionManager.addTradeViewer(STOCK);
         coordinator.orderOpened(STOCK, 1L);
 
         coordinator.orderClosed(STOCK, 1L);
