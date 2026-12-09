@@ -21,6 +21,7 @@
 ./gradlew :exchange:bootRun  # 거래소 8092 (내부 API 켬)
 ./gradlew :broker:bootRun    # 증권사 8093 (내부 API 켬)
 ./gradlew :extra:bootRun     # 부가   8094 (내부 API 켬)
+./gradlew :socket:bootRun    # 소켓 서버 8095 (사용자 웹소켓 /ws, Redis 필요. app 에는 없어 따로 띄운다)
 ```
 
 서비스별로 띄우면 서비스 사이 동기 조회(`*QueryClient`)가 HTTP 로 간다. 묻는 쪽은 `stockit.services.*-url`

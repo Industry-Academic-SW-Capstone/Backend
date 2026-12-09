@@ -56,7 +56,7 @@ Kafka와 Redis 없이 서버 한 대에서 돈다. 운영 배포 절차는 그 �
 ## Compose 구성
 
 - 개발: `docker-compose.yml` — Traefik, PostgreSQL(`db`), Redis, Backend, k6, 모니터링(prometheus/grafana/exporters)
-- 스테이징 부하 측정(호스트 분리): `docker-compose.staging-app.yml`(측정 대상 — 시세·거래소·증권사·부가 네 컨테이너와 경로로 나눠 주는 게이트웨이, `traefik/staging-routes.yml`. DB 는 거래소·증권사·부가 RDS 인스턴스 셋) · `docker-compose.staging-ops.yml`(k6·Prometheus·Grafana) · `docker-compose.staging-kafka.yml`(체결 큐 브로커 1대). 각 파일 머리 주석에 필요한 `.env` 와 보안 그룹이 있다
+- 스테이징 부하 측정(호스트 분리): `docker-compose.staging-app.yml`(측정 대상 — 시세·거래소·증권사·부가 네 컨테이너, 소켓 서버, 경로로 나눠 주는 게이트웨이, `traefik/staging-routes.yml`. DB 는 거래소·증권사·부가 RDS 인스턴스 셋) · `docker-compose.staging-ops.yml`(k6·Prometheus·Grafana) · `docker-compose.staging-kafka.yml`(체결 큐 브로커 1대). 각 파일 머리 주석에 필요한 `.env` 와 보안 그룹이 있다
 - `docker-compose.prod.yml`, `traefik/dynamic_conf.yml`: 옛 단일 이미지 운영 구성(Kafka 없음)이라 지금 코드로는 뜨지 않는다. 운영은 `toss/main` 이 따로 가진다
 
 ## 모니터링
@@ -67,15 +67,15 @@ Kafka와 Redis 없이 서버 한 대에서 돈다. 운영 배포 절차는 그 �
 
 ## 게이트웨이
 
-Traefik 이 경로를 서비스로 나눈다. 스테이징은 `traefik/staging-routes.yml` 기준으로 `/ws`와 부하 진입점은 시세, 미션과 알림은 부가,
+Traefik 이 경로를 서비스로 나눈다. 스테이징은 `traefik/staging-routes.yml` 기준으로 `/ws`는 소켓 서버, 부하 진입점은 시세, 미션과 알림은 부가,
 나머지 `/api/**` 는 증권사로 보내고 `/internal/**` 은 막는다(서비스 사이 동기 조회는 compose 네트워크 안에서만 오간다).
 
 ## 서비스별 이미지
 
-`Dockerfile` 하나로 실행 jar 다섯 개를 모두 만들고(`./gradlew bootJar`), 빌드 인자 `MODULE` 로 담을 jar 를 고른다.
+`Dockerfile` 하나로 실행 jar 여섯 개를 모두 만들고(`./gradlew bootJar`), 빌드 인자 `MODULE` 로 담을 jar 를 고른다.
 
 ```bash
-docker build --build-arg MODULE=broker -t stockit-broker .   # market · exchange · broker · extra
+docker build --build-arg MODULE=broker -t stockit-broker .   # market · exchange · broker · extra · socket
 docker build -t stockit .                                     # 기본 MODULE=app — 넷을 한 프로세스로
 ```
 
