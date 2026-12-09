@@ -6,8 +6,13 @@ http:
   routers:
     market:
       entryPoints: [web]
-      rule: "PathPrefix(`/ws`) || Path(`/api/test/mock-execution`)"
+      rule: "Path(`/api/test/mock-execution`)"
       service: market
+
+    socket:
+      entryPoints: [web]
+      rule: "PathPrefix(`/ws`)"
+      service: socket
 
     extra:
       entryPoints: [web]
@@ -49,3 +54,8 @@ http:
       loadBalancer:
         servers:
           - url: "http://extra:8080"
+    # 소켓 서버를 늘리면 여기에 더한다. 순수 WebSocket 이라 같은 서버로 묶어 둘(sticky) 필요가 없다.
+    socket:
+      loadBalancer:
+        servers:
+          - url: "http://socket:8080"
