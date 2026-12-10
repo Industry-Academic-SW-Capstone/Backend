@@ -13,13 +13,14 @@ import jakarta.annotation.PreDestroy;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Sinks;
 
+import java.util.Set;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 // Redis 를 읽는 스레드는 넘기기만 하고, 구독자에게 나눠 주는 일은 여기서 한다(읽는 스레드에 일이 몰리면 읽기가 느려진다).
-// 스레드 하나짜리 실행기를 여럿 두고 종목 코드로 고른다 — 같은 종목의 시세는 늘 같은 스레드가 차례로 보내 순서가 지켜진다.
+// 스레드 하나짜리 실행기를 묶음 수만큼 둔다. 한 종목의 구독자도 묶음별로 나눠 여러 스레드가 함께 보내고, 한 세션은 늘 같은 스레드가 차례로 보내 순서가 지켜진다.
 @Component
 public class FeedFanout {
 
@@ -33,7 +34,7 @@ public class FeedFanout {
         this.subscriptions = subscriptions;
         this.dropped = Counter.builder("socket.fanout.dropped").register(meterRegistry);
         this.slowClosed = Counter.builder("socket.session.closed").tag("reason", "slow").register(meterRegistry);
-        int threads = properties.resolvedFanoutThreads();
+        int threads = subscriptions.shardCount();
         int perExecutorCapacity = Math.max(1, properties.fanoutQueueCapacity() / threads);
         this.executors = new ThreadPoolExecutor[threads];
         for (int i = 0; i < threads; i++) {
@@ -44,14 +45,20 @@ public class FeedFanout {
         }
     }
 
+    // MESSAGE 프레임 본문은 시세마다 한 번 만들고, 구독자가 있는 묶음마다 그 묶음의 스레드에 넘긴다.
     public void dispatch(FeedKey key, String jsonBody) {
-        executors[Math.floorMod(key.stockCode().hashCode(), executors.length)].execute(() -> deliver(key, jsonBody));
-    }
-
-    private void deliver(FeedKey key, String jsonBody) {
         String messageId = key.stockCode() + "-" + messageSequence.incrementAndGet();
         String shared = MessageFrames.sharedPart(key.destination(), messageId, jsonBody);
-        for (FeedSubscriber subscriber : subscriptions.subscribersOf(key)) {
+        for (int shard = 0; shard < executors.length; shard++) {
+            Set<FeedSubscriber> subscribers = subscriptions.subscribersOf(key, shard);
+            if (!subscribers.isEmpty()) {
+                executors[shard].execute(() -> deliver(subscribers, shared));
+            }
+        }
+    }
+
+    private void deliver(Set<FeedSubscriber> subscribers, String shared) {
+        for (FeedSubscriber subscriber : subscribers) {
             FeedSession session = subscriber.session();
             Sinks.EmitResult result = session.offer(MessageFrames.forSubscription(subscriber.escapedSubscriptionId(), shared));
             // 아직 아무도 꺼내 가지 않는 세션은 대기열이 차면 FAIL_ZERO_SUBSCRIBER 가 난다. 둘 다 대기열이 찬 것이다.

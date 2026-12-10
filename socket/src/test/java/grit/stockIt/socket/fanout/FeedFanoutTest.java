@@ -32,9 +32,9 @@ import static org.mockito.Mockito.when;
 class FeedFanoutTest {
 
     private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
-    private final FeedSubscriptions subscriptions = new FeedSubscriptions(mock(ViewerCountReporter.class), meterRegistry);
-    private final FeedFanout fanout = new FeedFanout(subscriptions,
-            new SocketProperties("/ws", List.of("*"), Duration.ofSeconds(6), 4, 2, 1000), meterRegistry);
+    private final SocketProperties properties = new SocketProperties("/ws", List.of("*"), Duration.ofSeconds(6), 4, 2, 1000);
+    private final FeedSubscriptions subscriptions = new FeedSubscriptions(mock(ViewerCountReporter.class), properties, meterRegistry);
+    private final FeedFanout fanout = new FeedFanout(subscriptions, properties, meterRegistry);
     private final FeedKey samsung = new FeedKey(MarketFeedType.TRADE, "005930");
 
     @AfterEach
