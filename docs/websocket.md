@@ -88,7 +88,7 @@ WebFlux(Reactor Netty) 위의 순수 WebSocket 입니다. Spring 의 STOMP 브�
 
 ```
 Redis ─▶ ① 시세 구독 (Lettuce 이벤트 루프, 읽어서 넘기기만)
-           └▶ ② 팬아웃 실행기 (스레드 1개짜리 여럿, 종목 코드로 고름 → 같은 종목 순서 유지)
+           └▶ ② 팬아웃 실행기 (스레드 1개짜리 여럿, 구독자를 세션으로 나눠 묶음마다 하나 → 한 세션이 받는 순서 유지)
                  └▶ ③ 세션별 대기열 → Reactor Netty 가 소켓이 쓸 수 있을 때 꺼내 씀 (논블로킹)
 ```
 
@@ -100,6 +100,9 @@ Redis ─▶ ① 시세 구독 (Lettuce 이벤트 루프, 읽어서 넘기기만
 | 받는 프레임 | `CONNECT`/`STOMP`, `SUBSCRIBE`, `UNSUBSCRIBE`, `DISCONNECT`, 하트비트 |
 | 구독 목적지 | `/topic/stock/{code}`(체결가), `/topic/stock/{code}/orderbook`(호가). 그 밖은 `ERROR` 후 닫음 |
 | 하트비트 | 서버 `stockit.socket.heartbeat`(6초)와 클라이언트 값 중 큰 값으로 보내고, 받는 쪽은 그 두 배 동안 아무것도 안 오면 닫는다 |
+
+구독자는 세션 ID 해시로 묶음(= 팬아웃 스레드 수)에 나눠 둡니다(`FeedSubscriptions`). 시세 하나가 오면 구독자가 있는 묶음마다 그 묶음의 스레드에 넘기므로,
+한 종목에 구독자가 몰려도 여러 스레드가 나눠 보냅니다. 한 세션은 늘 같은 스레드가 보내서 그 세션이 받는 순서는 지켜지고, 서로 다른 세션 사이의 순서는 지키지 않습니다.
 
 `MESSAGE` 프레임은 세션마다 다른 `subscription` 헤더만 붙이고 나머지(목적지, 본문)는 시세마다 한 번만 만듭니다(`MessageFrames`).
 본문은 시세 서버가 만든 JSON 을 읽지 않고 그대로 씁니다.
@@ -124,7 +127,7 @@ Redis ─▶ ① 시세 구독 (Lettuce 이벤트 루프, 읽어서 넘기기만
 | `allowed-origin-patterns` | `APP_CORS_ALLOWED_ORIGINS` 또는 `*` | 핸드셰이크 Origin 허용 |
 | `heartbeat` | 6s | 서버 하트비트 |
 | `session-queue-capacity` | 1000 | 세션별 대기열. 차면 그 세션을 닫는다 |
-| `fanout-threads` | 0(코어 수) | 팬아웃 실행기 수 |
+| `fanout-threads` | 0(코어 수) | 팬아웃 실행기 수 = 구독자 묶음 수 |
 | `fanout-queue-capacity` | 100000 | 실행기 대기열 합 |
 
 ## 제약 / 참고

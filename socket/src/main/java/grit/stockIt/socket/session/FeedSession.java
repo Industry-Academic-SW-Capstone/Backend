@@ -44,7 +44,7 @@ public class FeedSession {
         return outbound.asFlux();
     }
 
-    // 여러 팬아웃 스레드(종목마다 다름)와 하트비트가 한 세션에 넣는다. 대기열이 한 생산자용이라 넣는 순간만 줄 세운다.
+    // 팬아웃 스레드와 하트비트가 한 세션에 넣는다. 대기열이 한 생산자용이라 넣는 순간만 줄 세운다.
     public synchronized Sinks.EmitResult offer(String frame) {
         Sinks.EmitResult result = outbound.tryEmitNext(frame);
         if (result.isSuccess()) {
