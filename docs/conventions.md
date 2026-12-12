@@ -51,7 +51,7 @@ baseline으로 억제되어 있습니다 — **신규/변경 코드부터 적용
 ```
 domain/{도메인}/
   controller/  service/  repository/  dto/  entity/  ...
-global/   # 횡단 관심사 (config, jwt, exception, websocket)
+global/   # 횡단 관심사 (config, jwt, exception, outbox, inbox, shard, kafka, websocket, client)
 job/      # 배치
 ```
 
